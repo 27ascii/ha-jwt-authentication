@@ -13,6 +13,7 @@ import logging
 
 from aiohttp import web
 from aiohttp.typedefs import Middleware
+from frozenlist import FrozenList
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -50,8 +51,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _clear_middleware_cache() -> None:
-    """Drop aiohttp's cached middleware chains so the new middleware applies."""
+def _refresh_middleware_handlers(app: web.Application) -> None:
+    """Rebuild aiohttp's middleware handler chain and clear its cache."""
+    # _middlewares_handlers was computed when the app was frozen and must be
+    # rebuilt for an added or removed middleware to take effect.
+    app._middlewares_handlers = tuple(app._prepare_middleware())  # noqa: SLF001
+    app._has_legacy_middlewares = any(  # noqa: SLF001
+        not new_style for _, new_style in app._middlewares_handlers
+    )
     try:
         from aiohttp.web_app import _cached_build_middleware  # noqa: PLC2701
     except ImportError:
@@ -63,30 +70,21 @@ def _clear_middleware_cache() -> None:
     _cached_build_middleware.cache_clear()
 
 
-def _refreeze_middleware_list(app: web.Application) -> None:
-    """Refreeze the middleware list and rebuild the handler chain."""
-    app.middlewares._frozen = True  # noqa: SLF001
-    # _middlewares_handlers was computed at freeze time and must be rebuilt
-    # for an added or removed middleware to take effect.
-    app._middlewares_handlers = tuple(app._prepare_middleware())  # noqa: SLF001
-    app._has_legacy_middlewares = any(  # noqa: SLF001
-        not new_style for _, new_style in app._middlewares_handlers
-    )
-    _clear_middleware_cache()
+def _set_middlewares(app: web.Application, middlewares: list[Middleware]) -> None:
+    """Replace the app's middleware list with a frozen copy."""
+    new_middlewares = FrozenList(middlewares)
+    new_middlewares.freeze()
+    app._middlewares = new_middlewares  # noqa: SLF001
 
 
 def _inject_middleware(app: web.Application, middleware: Middleware) -> None:
-    """Append a middleware, working around aiohttp's post-freeze immutability."""
+    """Append a middleware, working around aiohttp's frozen middleware list."""
     if not app.pre_frozen:
         app.middlewares.append(middleware)
         return
 
-    middlewares = app.middlewares
-    middlewares._frozen = False  # noqa: SLF001
-    try:
-        middlewares.append(middleware)
-    finally:
-        _refreeze_middleware_list(app)
+    _set_middlewares(app, [*app.middlewares, middleware])
+    _refresh_middleware_handlers(app)
 
 
 def _remove_middleware(app: web.Application, middleware: Middleware) -> None:
@@ -98,11 +96,7 @@ def _remove_middleware(app: web.Application, middleware: Middleware) -> None:
             pass
         return
 
-    middlewares = app.middlewares
-    middlewares._frozen = False  # noqa: SLF001
-    try:
-        middlewares.remove(middleware)
-    except (AttributeError, RuntimeError, ValueError):
-        pass
-    finally:
-        _refreeze_middleware_list(app)
+    remaining = [m for m in app.middlewares if m is not middleware]
+    if len(remaining) != len(app.middlewares):
+        _set_middlewares(app, remaining)
+        _refresh_middleware_handlers(app)
