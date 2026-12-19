@@ -130,8 +130,7 @@ class CloudflareAccessAuthOptionsFlow(OptionsFlow):
             else:
                 return self.async_create_entry(
                     title=None,
-                    data={},
-                    options=_options_from_input(user_input),
+                    data=_options_from_input(user_input),
                 )
 
         return self.async_show_form(
