@@ -63,6 +63,7 @@ class JwtValidator:
         ):
             session = async_get_clientsession(self.hass)
             url = self.issuer.rstrip("/") + "/.well-known/openid-configuration"
+            _LOGGER.debug("JWT SSO: OIDC discovery via %s", url)
             try:
                 async with session.get(url) as resp:
                     resp.raise_for_status()
@@ -113,23 +114,35 @@ class JwtValidator:
 
         Raises JwtValidationError on any failure.
         """
+        _LOGGER.debug("JWT SSO: validating token (%d chars)", len(token))
         try:
             header = jwt.get_unverified_header(token)
         except jwt.InvalidTokenError as err:
             raise JwtValidationError("malformed token") from err
 
         alg = header.get("alg")
+        kid = header.get("kid")
+        _LOGGER.debug("JWT SSO: token header alg=%r kid=%r", alg, kid)
         if alg not in self.allowed_algorithms:
             raise JwtValidationError(f"algorithm {alg!r} not allowed")
 
+        jwks_uri = await self._async_jwks_uri()
+        _LOGGER.debug("JWT SSO: jwks_uri=%s", jwks_uri)
         jwks = await self._async_get_jwks()
-        jwk = self._find_jwk(jwks, header.get("kid"))
+        _LOGGER.debug(
+            "JWT SSO: JWKS has %d keys: %s",
+            len(jwks.get("keys", [])),
+            [k.get("kid") for k in jwks.get("keys", [])],
+        )
+        jwk = self._find_jwk(jwks, kid)
         if jwk is None:
             # Key rotation: refresh once before giving up.
+            _LOGGER.debug("JWT SSO: kid %r not found, refreshing JWKS", kid)
             jwks = await self._async_get_jwks(force_refresh=True)
-            jwk = self._find_jwk(jwks, header.get("kid"))
+            jwk = self._find_jwk(jwks, kid)
         if jwk is None:
             raise JwtValidationError("no matching key in JWKS")
+        _LOGGER.debug("JWT SSO: using JWK kty=%s", jwk.get("kty"))
 
         try:
             key = PyJWK(jwk).key
@@ -142,11 +155,19 @@ class JwtValidator:
         }
         if self.issuer:
             kwargs["issuer"] = self.issuer
+            _LOGGER.debug("JWT SSO: expecting issuer %r", self.issuer)
 
         try:
             claims: dict[str, Any] = jwt.decode(token, key=key, **kwargs)
         except jwt.InvalidTokenError as err:
+            _LOGGER.debug("JWT SSO: decode failed: %s", err)
             raise JwtValidationError(str(err)) from err
 
-        _LOGGER.debug("JWT SSO: validated token for sub=%s", claims.get("sub"))
+        _LOGGER.debug(
+            "JWT SSO: claims iss=%r aud=%r exp=%r email=%r",
+            claims.get("iss"),
+            claims.get("aud"),
+            claims.get("exp"),
+            claims.get(self.email_claim),
+        )
         return claims

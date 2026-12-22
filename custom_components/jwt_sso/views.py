@@ -45,6 +45,11 @@ class JwtSsoLoginView(HomeAssistantView):
 
         token = request.headers.get(validator.header_name)
         if not token:
+            _LOGGER.debug(
+                "JWT SSO: request without %r header (headers: %s)",
+                validator.header_name,
+                sorted(request.headers.keys()),
+            )
             return self.json(
                 {"error": "no_token"}, status_code=HTTPStatus.UNAUTHORIZED
             )
@@ -65,12 +70,14 @@ class JwtSsoLoginView(HomeAssistantView):
                 {"error": "no_email_claim"}, status_code=HTTPStatus.UNAUTHORIZED
             )
 
+        _LOGGER.debug("JWT SSO: email claim %r", email)
         user, credential = await self._async_find_user(hass, email)
         if user is None or credential is None:
             _LOGGER.info("JWT SSO: no HA user for email %s", email)
             return self.json(
                 {"error": "unknown_user"}, status_code=HTTPStatus.FORBIDDEN
             )
+        _LOGGER.debug("JWT SSO: mapped to user %s (%s)", user.name, user.id)
 
         if user_error := async_user_not_allowed_do_auth(hass, user, request):
             return self.json(
