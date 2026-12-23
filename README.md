@@ -22,32 +22,36 @@ diese Integration prüft nur das Token und baut die HA-Session auf.
 4. Refresh- und Access-Token werden über `hass.auth` erzeugt – exakt wie
    beim normalen `/auth/token`-Flow. Der Refresh läuft danach automatisch
    weiter.
-5. `www/jwt_sso.js` (via `frontend.extra_module_url`) ruft den Endpoint
-   beim Laden auf, wenn keine HA-Session existiert, schreibt die Tokens
-   in `localStorage.hassTokens` und lädt neu → Auto-Login.
-   Ohne gültiges Token bleibt alles beim normalen HA-Login.
+5. Ein von der Integration selbst ausgeliefertes Frontend-Script
+   (`/api/jwt_sso/app.js`, registriert via `frontend.add_extra_js_url`)
+   ruft den Endpoint beim Laden auf, wenn keine HA-Session existiert,
+   schreibt die Tokens in `localStorage.hassTokens` und lädt neu →
+   Auto-Login. Ohne gültiges Token bleibt alles beim normalen HA-Login.
 
 ## Installation
 
-1. `custom_components/jwt_sso/` in das HA-Config-Verzeichnis kopieren
-   (bzw. HACS/Custom Repository).
-2. `www/jwt_sso.js` nach `config/www/jwt_sso.js` kopieren.
-3. In `configuration.yaml`:
+### Per HACS / Custom Repository (empfohlen, keine YAML nötig)
 
-   ```yaml
-   frontend:
-     extra_module_url: /local/jwt_sso.js
+1. Repository `27ascii/ha-jwt-authentication` als Custom Repository
+   hinzufügen und **JWT SSO** installieren.
+2. **Einstellungen → Geräte & Dienste → Integration hinzufügen → JWT SSO**
+   und die Daten eintragen:
+   - **Issuer**: OIDC-Issuer-URL (Default `https://fox-trott.cloudflareaccess.com`)
+     – muss zum `iss`-Claim der Tokens passen. Die JWKS-URI wird daraus
+     automatisch per OIDC-Discovery (`/.well-known/openid-configuration`)
+     ermittelt.
+   - **JWT header name**: Header, der das Token trägt
+     (Default `Cf-Access-Jwt-Assertion`).
+   - **JWKS URI**: optionaler Override, wenn Discovery nicht funktioniert.
+   - **Email claim**: Claim mit der E-Mail (Default `email`).
+3. Fertig – das Frontend-Script wird automatisch registriert, kein
+   `configuration.yaml` und kein `www/`-File nötig.
 
-   jwt_sso:
-     # jwks_uri: https://<provider>/jwks  # optional; Default: wird aus {issuer}/.well-known/openid-configuration ermittelt
-     header_name: Cf-Access-Jwt-Assertion     # optional, das ist der Default
-     issuer: https://<issuer>                 # Default: https://fox-trott.cloudflareaccess.com; muss zum iss-Claim passen
-     email_claim: email                       # optional, das ist der Default
-     # allowed_algorithms: [...]              # optional
-     # jwks_cache_seconds: 300                # optional
-   ```
+### Manuell / YAML (Legacy)
 
-4. HA neu starten.
+Ein `jwt_sso:`-Block in `configuration.yaml` wird beim Start automatisch
+in einen Config-Eintrag importiert. `allowed_algorithms` und
+`jwks_cache_seconds` sind nur über YAML konfigurierbar.
 
 ## User-Mapping
 
@@ -76,3 +80,5 @@ curl -H "Cf-Access-Jwt-Assertion: $JWT" http://<ha>:8123/api/jwt_sso/login
   `?sso=off` in der URL umgeht das pro Browser-Tab.
 - **Apps:** Die HA-Apps (iOS/Android) können den Header nicht senden →
   dort läuft der normale Login.
+- **Debug-Logging:** `custom_components.jwt_sso: debug` in der
+  `logger`-Config zeigt jeden Validierungsschritt.
