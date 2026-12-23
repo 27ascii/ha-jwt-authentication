@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Validate a JWT sent in an HTTP header (e.g. injected by Cloudflare Access or a reverse proxy) against the issuer's JWKS and log the matching HA user in automatically.",
+        "title": "JWT SSO",
+        "data": {
+          "issuer": "Issuer",
+          "header_name": "JWT header name",
+          "jwks_uri": "JWKS URI (optional, auto-discovered)",
+          "email_claim": "Email claim"
+        },
+        "data_description": {
+          "issuer": "OIDC issuer URL. Its /.well-known/openid-configuration is used to discover the JWKS URI unless a JWKS URI is set.",
+          "header_name": "Name of the HTTP header carrying the JWT, e.g. Cf-Access-Jwt-Assertion.",
+          "jwks_uri": "Direct JWKS URL. Leave empty to discover it via the issuer's OIDC discovery document.",
+          "email_claim": "JWT claim containing the user e-mail address."
+        }
+      }
+    }
+  }
+}

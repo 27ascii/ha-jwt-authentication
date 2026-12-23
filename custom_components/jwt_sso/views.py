@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aiohttp import web
@@ -41,7 +42,12 @@ class JwtSsoLoginView(HomeAssistantView):
 
     async def _async_login(self, request: web.Request) -> web.Response:
         hass = request.app[KEY_HASS]
-        validator = hass.data[DATA_VALIDATOR]
+        validator = hass.data.get(DATA_VALIDATOR)
+        if validator is None:
+            return self.json(
+                {"error": "sso_not_configured"},
+                status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+            )
 
         token = request.headers.get(validator.header_name)
         if not token:
@@ -130,3 +136,32 @@ class JwtSsoLoginView(HomeAssistantView):
                 ):
                     return user, credential
         return None, None
+
+
+def _load_script() -> str:
+    """Read the frontend script from disk."""
+    return Path(__file__).with_name("frontend.js").read_text(encoding="utf-8")
+
+
+class JwtSsoAppJsView(HomeAssistantView):
+    """Serve the auto-login frontend script."""
+
+    url = "/api/jwt_sso/app.js"
+    name = "api:jwt_sso:app.js"
+    requires_auth = False
+
+    def __init__(self) -> None:
+        """Initialize the view."""
+        self._script: str | None = None
+
+    async def get(self, request: web.Request) -> web.Response:
+        """Serve the JavaScript file."""
+        if self._script is None:
+            self._script = await request.app[KEY_HASS].async_add_executor_job(
+                _load_script
+            )
+        return web.Response(
+            text=self._script,
+            content_type="text/javascript",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )

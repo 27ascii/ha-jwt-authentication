@@ -8,9 +8,11 @@ Home Assistant auth tokens via /api/jwt_sso/login.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import probatio
 
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
@@ -28,15 +30,17 @@ from .const import (
     DEFAULT_ISSUER,
     DEFAULT_JWKS_CACHE_SECONDS,
     DOMAIN,
+    FRONTEND_JS_URL,
+    VIEWS_REGISTERED,
 )
 from .validator import JwtValidator
-from .views import JwtSsoLoginView
+from .views import JwtSsoAppJsView, JwtSsoLoginView
 
 _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = probatio.Schema(
     {
-        probatio.Required(DOMAIN): probatio.Schema(
+        probatio.Optional(DOMAIN): probatio.Schema(
             {
                 probatio.Optional(CONF_JWKS_URI): cv.string,
                 probatio.Optional(
@@ -62,25 +66,66 @@ CONFIG_SCHEMA = probatio.Schema(
 )
 
 
-async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Set up the JWT SSO integration."""
-    conf = config[DOMAIN]
-
-    validator = JwtValidator(
+def _build_validator(hass: HomeAssistant, conf: dict[str, Any]) -> JwtValidator:
+    """Create a JwtValidator from entry data or YAML config."""
+    return JwtValidator(
         hass,
         jwks_uri=conf.get(CONF_JWKS_URI),
-        issuer=conf.get(CONF_ISSUER),
-        email_claim=conf[CONF_EMAIL_CLAIM],
-        header_name=conf[CONF_HEADER_NAME],
-        allowed_algorithms=conf[CONF_ALLOWED_ALGORITHMS],
-        cache_seconds=conf[CONF_JWKS_CACHE_SECONDS],
+        issuer=conf.get(CONF_ISSUER, DEFAULT_ISSUER),
+        email_claim=conf.get(CONF_EMAIL_CLAIM, DEFAULT_EMAIL_CLAIM),
+        header_name=conf.get(CONF_HEADER_NAME, DEFAULT_HEADER_NAME),
+        allowed_algorithms=conf.get(
+            CONF_ALLOWED_ALGORITHMS, list(DEFAULT_ALLOWED_ALGORITHMS)
+        ),
+        cache_seconds=conf.get(CONF_JWKS_CACHE_SECONDS, DEFAULT_JWKS_CACHE_SECONDS),
     )
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Import YAML config into a config entry."""
+    if DOMAIN in config:
+        hass.async_create_task(
+            hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={"source": SOURCE_IMPORT},
+                data=config[DOMAIN],
+            )
+        )
+    return True
+
+
+def _register_views(hass: HomeAssistant) -> None:
+    """Register HTTP views once."""
+    if hass.data.get(VIEWS_REGISTERED):
+        return
+    hass.data[VIEWS_REGISTERED] = True
+    hass.http.register_view(JwtSsoLoginView())
+    hass.http.register_view(JwtSsoAppJsView())
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up JWT SSO from a config entry."""
+    validator = _build_validator(hass, entry.data)
     hass.data[DATA_VALIDATOR] = validator
 
-    hass.http.register_view(JwtSsoLoginView())
+    _register_views(hass)
+
+    from homeassistant.components import frontend
+
+    frontend.add_extra_js_url(hass, FRONTEND_JS_URL)
+    entry.async_on_unload(
+        lambda: frontend.remove_extra_js_url(hass, FRONTEND_JS_URL)
+    )
+
     _LOGGER.info(
         "JWT SSO ready: header %r, jwks %s",
-        conf[CONF_HEADER_NAME],
-        conf.get(CONF_JWKS_URI) or "auto (OIDC discovery)",
+        validator.header_name,
+        validator.jwks_uri or "auto (OIDC discovery)",
     )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry."""
+    hass.data.pop(DATA_VALIDATOR, None)
     return True

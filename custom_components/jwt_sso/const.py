@@ -29,5 +29,7 @@ DEFAULT_ALLOWED_ALGORITHMS = [
 ]
 
 DATA_VALIDATOR = "jwt_sso_validator"
+VIEWS_REGISTERED = "jwt_sso_views_registered"
 
 LOGIN_URL = "/api/jwt_sso/login"
+FRONTEND_JS_URL = "/api/jwt_sso/app.js"
