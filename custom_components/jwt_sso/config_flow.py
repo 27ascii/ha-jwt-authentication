@@ -63,3 +63,24 @@ class JwtSsoConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(
             title="JWT SSO", data=self._normalize_input(import_data)
         )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Handle reconfiguration of an existing entry."""
+        entry = self._get_reconfigure_entry()
+
+        if user_input is not None:
+            data_updates = self._normalize_input(user_input)
+            # data_updates merges into entry.data; an explicit None clears jwks_uri.
+            data_updates.setdefault(CONF_JWKS_URI, None)
+            return self.async_update_reload_and_abort(
+                entry, data_updates=data_updates
+            )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                DATA_SCHEMA, entry.data
+            ),
+        )

@@ -16,6 +16,15 @@
           "jwks_uri": "Direct JWKS URL. Leave empty to discover it via the issuer's OIDC discovery document.",
           "email_claim": "JWT claim containing the user e-mail address."
         }
+      },
+      "reconfigure": {
+        "description": "Update the JWT SSO settings. Leave JWKS URI empty to use OIDC discovery.",
+        "data": {
+          "issuer": "Issuer",
+          "header_name": "JWT header name",
+          "jwks_uri": "JWKS URI (optional, auto-discovered)",
+          "email_claim": "Email claim"
+        }
       }
     }
   }
